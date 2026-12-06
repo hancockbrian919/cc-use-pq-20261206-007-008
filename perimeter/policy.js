@@ -30,7 +30,12 @@ export function leasePolicy(registry, location, request, slot, generation) {
 }
 
 export function chooseSlot(ledger, location) {
-  const unavailable = new Set([...location.spareSlots, ...ledger.occupied(location.id)]);
+  // Trial allocations share the same address pool and generation fence, so the
+  // unavailable set spans both grant and trial occupancies.
+  const occupied = typeof ledger.occupiedSlots === 'function'
+    ? ledger.occupiedSlots(location.id)
+    : ledger.occupied(location.id);
+  const unavailable = new Set([...location.spareSlots, ...occupied]);
   for (let slot = 1; slot <= location.subnet.hosts; slot++) {
     if (!unavailable.has(slot)) return slot;
   }

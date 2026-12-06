@@ -18,12 +18,15 @@ export function localVenue() {
     secrets.set(id,'Bearer '+token);
     return hash(token);
   }
+  const purposeCatalog=[
+    { id:'present',services:['slides','schedule'],maxDuration:60_000 },
+    { id:'assist',services:['schedule'],maxDuration:5_000 },
+    { id:'checkin',services:['kiosk'],maxDuration:60_000 },
+  ];
+  const purposesFor=(id)=>id===tasting?purposeCatalog:purposeCatalog.slice(0,2);
   const locations=[tasting,kitchen].map((id,index) => ({
     id,cidr:'10.42.'+index+'.0/30',spareSlots:[2],
-    purposes:[
-      { id:'present',services:['slides','schedule'],maxDuration:60_000 },
-      { id:'assist',services:['schedule'],maxDuration:5_000 },
-    ],
+    purposes:purposesFor(id),
     controllers:Object.fromEntries(['edge','border'].map((plane) => {
       const identity=id+'-'+plane;
       const key=generateKeyPairSync('ed25519');
@@ -38,11 +41,13 @@ export function localVenue() {
     ['presenter','participant',[tasting,kitchen]],
     ['partner','participant',[tasting,kitchen]],
     ['visitor','participant',[kitchen]],
+    ['probe','acceptance',[tasting]],
   ].map(([id,role,locations]) => ({ id,role,locations,tokenHash:bearer(id) }));
   const services=[
     { id:'slides',address:'10.21.3.12',port:8443 },
     { id:'schedule',address:'10.21.3.13',port:8443 },
     { id:'management',address:'10.21.3.14',port:22 },
+    { id:'kiosk',address:'10.21.3.15',port:8080 },
   ];
   return {
     config:{ version:1,issuer:spki(authority.publicKey),clockSkewMs:1000,locations,services,principals },
@@ -52,5 +57,6 @@ export function localVenue() {
     slides:{ address:services[0].address,port:services[0].port },
     schedule:{ address:services[1].address,port:services[1].port },
     management:{ address:services[2].address,port:services[2].port },
+    kiosk:{ address:services[3].address,port:services[3].port },
   };
 }

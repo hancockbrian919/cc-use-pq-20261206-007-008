@@ -6,6 +6,7 @@ import { loadFile, loadJson } from './files.js';
 import { serve } from './http.js';
 import { verifyClearance } from '../query/closure.js';
 import { verifyArchive } from '../query/verify.js';
+import { verifyTrialAcceptance } from '../query/trial-cert.js';
 
 const help=[
   'node service/main.js --registry <file> --issuer <file> --database <file> [--port 8080]',
@@ -26,7 +27,9 @@ async function main() {
   if (values.verify) {
     if (values.issuer || values.database) throw new Error(help);
     const packet=await loadJson(values.verify,256*1024);
-    const verified=packet?.body?.type==='clearance'?verifyClearance(config,packet):verifyArchive(config,packet);
+    const verified=packet?.body?.type==='clearance'?verifyClearance(config,packet)
+      : packet?.body?.type==='trial-acceptance'?verifyTrialAcceptance(config,packet)
+      : verifyArchive(config,packet);
     console.log(JSON.stringify(verified));
     return;
   }

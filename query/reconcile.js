@@ -1,5 +1,6 @@
 import { PLANES } from '../perimeter/registry.js';
 import { refuse } from '../service/contracts.js';
+import { buildTrialReport } from './trial-report.js';
 
 function planeProgress(ledger, row, plane, now) {
   const latest=ledger.latest(row.id,plane);
@@ -16,6 +17,18 @@ function planeProgress(ledger, row, plane, now) {
   return { plane, next:'none', sequence:latest.seq };
 }
 
+function trialPlaneProgress(ledger, row, plane) {
+  const latest = ledger.latestTrialObservation(row.id, plane);
+  if (row.state === 'active') {
+    if (!latest || latest.phase !== 'accept') return { plane, next: 'verify_acceptance' };
+    if (latest.verdict === 'deviation') return { plane, next: 'correct_deviation', sequence: latest.seq };
+    return { plane, next: 'none', sequence: latest.seq };
+  }
+  if (!latest || latest.phase !== 'remove') return { plane, next: 'verify_removal' };
+  if (latest.verdict === 'residual') return { plane, next: 'clear_residual', sequence: latest.seq };
+  return { plane, next: 'none', sequence: latest.seq };
+}
+
 export function poolReport(ledger, location, now) {
   const occupants=ledger.slotOccupants(location.id);
   const allocations=occupants.map((row) => ({
@@ -23,6 +36,21 @@ export function poolReport(ledger, location, now) {
     address:JSON.parse(row.policy).address, expiresAt:row.expires_at,
     retirement:row.retirement, controllers:PLANES.map((plane)=>planeProgress(ledger,row,plane,now)),
   }));
+  const trialRows=ledger.trialOccupants(location.id);
+  const trials=trialRows.map((row) => {
+    const report=buildTrialReport(ledger,row,now);
+    return {
+      trial:row.id, terminal:row.terminal, slot:row.slot, generation:row.generation, state:row.state,
+      address:JSON.parse(row.policy).address, expiresAt:row.expires_at, retirement:row.retirement,
+      status:report.status, promotable:report.promotable,
+      overlap:report.currentOverlap?{from:report.currentOverlap.from,to:report.currentOverlap.to}:null,
+      controllers:PLANES.map((plane)=>trialPlaneProgress(ledger,row,plane)),
+    };
+  });
+  const occupiedSlots = new Set([
+    ...occupants.map(({ slot }) => slot),
+    ...trialRows.map(({ slot }) => slot),
+  ]);
   const totals=allocations.reduce((counts,{ state }) => {
     counts[state]++;
     return counts;
@@ -30,7 +58,10 @@ export function poolReport(ledger, location, now) {
   const capacity=location.subnet.hosts-location.spareSlots.length;
   return {
     location:location.id, asOf:now, capacity, reserved:location.spareSlots.length,
-    available:capacity-occupants.length, ...totals, pending:ledger.pendingCount(location.id), allocations,
+    available:capacity-occupiedSlots.size, ...totals, pending:ledger.pendingCount(location.id),
+    allocations,
+    trials, trialActive:trials.filter(({ state }) => state==='active').length,
+    trialClosing:trials.filter(({ state }) => state==='closing').length,
   };
 }
 

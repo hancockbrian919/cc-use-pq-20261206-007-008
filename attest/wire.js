@@ -1,8 +1,9 @@
 import { sign, verify } from 'node:crypto';
-import { canonical, enumValue, fields, fixedBytes, hash, hex, identifier, integer, refuse } from '../service/contracts.js';
+import { canonical, enumValue, fields, fixedBytes, hash, hex, identifier, integer, invalid, refuse } from '../service/contracts.js';
 import { PLANES } from '../perimeter/registry.js';
 
 const observationDomain = 'venue-access:observation:v1';
+const trialObservationDomain = 'venue-access:trial-observation:v1';
 const jobDomain = 'venue-access:job:v1';
 const snapshotDomain = 'venue-access:decision:v1';
 
@@ -48,6 +49,44 @@ export function decodeObservation(key, packet) {
   const body = normalizeObservation(packet.body);
   return { body, digest: authenticate(observationDomain,key,body,packet.signature) };
 }
+
+function normalizeTrialObservation(input) {
+  fields(input,['v','trial','location','controller','plane','generation','phase','commandHash','seq','at',
+    'verdict','coverFrom','coverTo'],'trial observation');
+  const phase = enumValue(input.phase,['accept','remove'],'trial observation phase');
+  const verdict = enumValue(input.verdict,phase==='accept'?['verified','deviation']:['cleared','residual'],
+    'trial observation verdict');
+  const coverFrom = integer(input.coverFrom,0,Number.MAX_SAFE_INTEGER,'coverage start');
+  const coverTo = integer(input.coverTo,0,Number.MAX_SAFE_INTEGER,'coverage end');
+  if (coverFrom>coverTo) invalid('coverage interval is reversed');
+  return {
+    v: integer(input.v,1,1,'version'),
+    trial: identifier(input.trial,'trial ID'),
+    location: identifier(input.location,'location'),
+    controller: identifier(input.controller,'controller'),
+    plane: enumValue(input.plane,PLANES,'plane'),
+    generation: integer(input.generation,1,Number.MAX_SAFE_INTEGER,'generation'),
+    phase,
+    commandHash: hex(input.commandHash,'command hash'),
+    seq: integer(input.seq,1,Number.MAX_SAFE_INTEGER,'sequence'),
+    at: integer(input.at,0,Number.MAX_SAFE_INTEGER,'observation time'),
+    verdict,
+    coverFrom,
+    coverTo,
+  };
+}
+
+export function signTrialObservation(key, body) {
+  return signBody(trialObservationDomain,key,normalizeTrialObservation(body));
+}
+
+export function decodeTrialObservation(key, packet) {
+  fields(packet,['body','signature'],'signed trial observation');
+  const body = normalizeTrialObservation(packet.body);
+  return { body, digest: authenticate(trialObservationDomain,key,body,packet.signature) };
+}
+
+export const trialObservationDomainName = trialObservationDomain;
 
 export function commandHash(body) {
   return hash(bytes(jobDomain,body));

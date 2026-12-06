@@ -30,6 +30,24 @@ const routes = [
   route('GET',loc+'/work',(desk,auth,[location],{ after,limit }) => read(desk.jobs(auth,location,after,limit)),true),
   route('GET',loc+'/work/'+id,(desk,auth,[location,id]) => read(desk.job(auth,location,id))),
   route('POST',loc+'/observations',(desk,auth,[location],input) => once(desk.report(auth,location,input))),
+  route('POST',loc+'/trials',(desk,auth,[location],input) => once(desk.createTrial(auth,location,input))),
+  route('GET',loc+'/trials',(desk,auth,[location],{ after,limit }) => read(desk.listTrials(auth,location,after,limit)),true),
+  route('GET',loc+'/trials/work',(desk,auth,[location],{ after,limit }) => read(desk.trialJobs(auth,location,after,limit)),true),
+  route('GET',loc+'/trials/'+id+'/work',(desk,auth,[location,id]) => read(desk.trialJob(auth,location,id))),
+  route('POST',loc+'/trial-observations',(desk,auth,[location],input) => once(desk.reportTrial(auth,location,input))),
+  route('GET',loc+'/trials/'+id,(desk,auth,[location,id]) => read(desk.trial(auth,location,id))),
+  route('POST',loc+'/trials/'+id+'/decision',(desk,auth,[location,id],input) => read(desk.trialDecision(auth,location,id,input))),
+  route('POST',loc+'/trials/'+id+'/promote',(desk,auth,[location,id],input) => once(desk.promoteTrial(auth,location,id,input))),
+  route('POST',loc+'/trials/'+id+'/close',(desk,auth,[location,id],input) => once(desk.closeTrial(auth,location,id,input))),
+  route('POST',loc+'/trials/'+id+'/certificate',(desk,auth,[location,id]) => read(desk.trialCertificate(auth,location,id))),
+  route('GET',loc+'/trials/'+id+'/commands/(edge|border)',(desk,auth,[location,id,plane]) =>
+    read(desk.trialCommands(auth,location,id,plane))),
+  route('GET',loc+'/trials/'+id+'/evidence/(edge|border)',(desk,auth,[location,id,plane],{ after,limit }) =>
+    read(desk.trialEvidence(auth,location,id,plane,after,limit)),true),
+  route('GET',loc+'/trials/'+id+'/events',(desk,auth,[location,id],{ after,limit }) =>
+    read(desk.trialEvents(auth,location,id,after,limit)),true),
+  route('GET',loc+'/trial-events',(desk,auth,[location],{ after,limit }) =>
+    read(desk.trialEvents(auth,location,null,after,limit)),true),
   route('GET',loc+'/events',(desk,auth,[location],{ after,limit }) => read(desk.events(auth,location,null,after,limit)),true),
   route('GET',grant+'/events',(desk,auth,[location,id],{ after,limit }) => read(desk.events(auth,location,id,after,limit)),true),
 ];

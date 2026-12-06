@@ -8,6 +8,7 @@ import { checkJob } from './wire.js';
 
 const usage=[
   'node attest/cli.js --registry <file> --key <file> --database <file> --location <id> --plane <edge|border> --command <file> --verdict <verified|deviation|cleared|residual>',
+  'node attest/cli.js --registry <file> --key <file> --database <file> --location <id> --plane <edge|border> --command <file> --verdict <verified|deviation> --cover-from <ms> --cover-to <ms>  (trial acceptance)',
   'node attest/cli.js --registry <file> --key <file> --database <file> --location <id> --plane <edge|border> --last <address>',
   'node attest/cli.js --registry <file> --location <id> --plane <edge|border> --command <file> --inspect',
 ].join('\n');
@@ -16,6 +17,7 @@ async function main() {
   const { values }=parseArgs({ options:{
     registry:{ type:'string' },key:{ type:'string' },database:{ type:'string' },location:{ type:'string' },
     plane:{ type:'string' },command:{ type:'string' },verdict:{ type:'string' },last:{ type:'string' },
+    'cover-from':{ type:'string' },'cover-to':{ type:'string' },
     inspect:{ type:'boolean' },help:{ type:'boolean' },
   } });
   if (values.help) {
@@ -42,6 +44,12 @@ async function main() {
       return;
     }
   }
+  const trialCommand=packet?.body?.kind==='trial';
+  const coverFrom=Number(values['cover-from'] ?? values.coverFrom);
+  const coverTo=Number(values['cover-to'] ?? values.coverTo);
+  if (trialCommand && (!Number.isSafeInteger(coverFrom) || !Number.isSafeInteger(coverTo))) {
+    throw new Error('trial observations require --cover-from and --cover-to coverage interval in epoch milliseconds');
+  }
   if (!values.key || !values.database ||
       [values.key,values.registry,values.command].filter(Boolean).some((file)=>resolve(file)===resolve(values.database))) {
     throw new Error(usage);
@@ -52,7 +60,14 @@ async function main() {
     database:values.database,authority:registry.issuer,controller,location:location.id,privateKey,
   });
   try {
-    const result=packet?journal.observe(packet,values.verdict,Date.now()):journal.last(values.last);
+    let result;
+    if (packet) {
+      result=trialCommand
+        ? journal.observeTrial(packet,values.verdict,{ from:coverFrom, to:coverTo },Date.now())
+        : journal.observe(packet,values.verdict,Date.now());
+    } else {
+      result=journal.last(values.last);
+    }
     console.log(JSON.stringify(result));
   } finally {
     journal.close();

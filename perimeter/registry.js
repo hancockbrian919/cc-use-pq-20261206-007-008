@@ -3,7 +3,8 @@ import { canonical, edPublic, enumValue, fields, hash, hex, identifier, indexed,
 import { includes, ipv4, network, privateRange } from './ip.js';
 
 export const PLANES = ['edge', 'border'];
-const roles = ['dispatcher', 'approver', 'auditor', 'participant'];
+const roles = ['dispatcher', 'approver', 'auditor', 'participant', 'acceptance'];
+const requiredRoles = ['dispatcher', 'approver', 'auditor', 'participant'];
 
 function service(source) {
   fields(source, ['id', 'address', 'port'], 'service');
@@ -74,7 +75,7 @@ export function readRegistry(config) {
   indexed([config.issuer, ...devices.map(({ keyString }) => keyString)], (value) => value, 'signing key');
   const auth = indexed([...devices, ...principals], ({ tokenHash }) => tokenHash, 'bearer credential');
   for (const { id } of locations.values()) {
-    if (roles.some((role) => !principals.some((item) => item.role === role && item.locations.includes(id)))) {
+    if (requiredRoles.some((role) => !principals.some((item) => item.role === role && item.locations.includes(id)))) {
       invalid('location is missing a required operator or participant role: ' + id);
     }
   }

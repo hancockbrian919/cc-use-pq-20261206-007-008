@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { canonical, enumValue, fields, hash, identifier, integer, refuse } from '../service/contracts.js';
 import { ipv4 } from '../perimeter/ip.js';
 import { PLANES } from '../perimeter/registry.js';
-import { checkJob, signObservation } from './wire.js';
+import { checkJob, signObservation, signTrialObservation } from './wire.js';
 
 export class ControllerJournal {
   #db;
@@ -93,5 +93,59 @@ export class ControllerJournal {
     ipv4(address);
     const row=this.#db.prepare('SELECT latest FROM slots WHERE address=?').get(address);
     return row?JSON.parse(row.latest):null;
+  }
+
+  observeTrial(envelope, verdict, coverage, now) {
+    const commandHash=checkJob(this.#issuer,envelope);
+    const command=envelope.body;
+    fields(command,['v','kind','controller','plane','phase','trial','generation','location','fingerprint',
+      'issuedAt','validUntil','policy','address'],'trial instruction');
+    if (command.v!==1 || command.kind!=='trial' || command.controller!==this.#actor.id ||
+        command.location!==this.#location ||
+        enumValue(command.plane,PLANES,'plane')!==this.#actor.plane) {
+      refuse(403,'work_scope','trial instruction does not target this controller');
+    }
+    enumValue(command.phase,['accept','remove'],'trial phase');
+    enumValue(verdict,command.phase==='accept'?['verified','deviation']:['cleared','residual'],'trial verdict');
+    identifier(command.trial,'trial');
+    ipv4(command.address);
+    integer(command.generation,1,Number.MAX_SAFE_INTEGER,'generation');
+    integer(now,0,Number.MAX_SAFE_INTEGER,'observation time');
+    const coverFrom=integer(coverage?.from,0,Number.MAX_SAFE_INTEGER,'coverage start');
+    const coverTo=integer(coverage?.to,0,Number.MAX_SAFE_INTEGER,'coverage end');
+    if (coverFrom>coverTo) refuse(400,'invalid_input','coverage interval is reversed');
+    if (coverFrom<command.issuedAt) refuse(409,'work_expired','coverage starts before the trial instruction');
+    if (coverTo>now) refuse(400,'invalid_input','coverage ends after the observation time');
+    if (now<command.issuedAt || (command.phase==='accept' && now>=command.validUntil)) {
+      refuse(409,'work_expired','trial instruction is outside its usable period');
+    }
+    this.#db.exec('BEGIN IMMEDIATE');
+    try {
+      const before=this.#db.prepare('SELECT * FROM slots WHERE address=?').get(command.address);
+      if (before && (before.generation>command.generation ||
+          (before.generation===command.generation && (before.grant_id!==command.trial ||
+            (before.phase==='remove' && command.phase==='accept') ||
+            (before.phase===command.phase && before.command_hash!==commandHash))))) {
+        refuse(409,'work_superseded','trial instruction crosses the durable address fence');
+      }
+      const prior=before?.generation===command.generation?before:null;
+      if (prior && now<prior.at) refuse(409,'clock_regressed','controller observation clock has moved backwards');
+      const body={
+        v:1,trial:command.trial,generation:command.generation,controller:command.controller,plane:command.plane,
+        location:command.location,phase:command.phase,commandHash,seq:(prior?.seq??0)+1,at:now,verdict,
+        coverFrom,coverTo,
+      };
+      const packet=signTrialObservation(this.#privateKey,body);
+      this.#db.prepare(`
+        INSERT INTO slots VALUES(?,?,?,?,?,?,?,?)
+        ON CONFLICT(address) DO UPDATE SET generation=excluded.generation, grant_id=excluded.grant_id,
+          phase=excluded.phase,command_hash=excluded.command_hash,seq=excluded.seq,at=excluded.at,latest=excluded.latest
+      `).run(command.address,command.generation,command.trial,command.phase,commandHash,body.seq,now,JSON.stringify(packet));
+      this.#db.exec('COMMIT');
+      return packet;
+    } catch (error) {
+      this.#db.exec('ROLLBACK');
+      throw error;
+    }
   }
 }

@@ -20,8 +20,8 @@ export function openGrant(store, registry, location, actor, payload, now) {
     return { repeated:true, grant:prior.id };
   }
   resolvePurpose(registry,location,demand);
-  if (store.byTerminal(location.id,demand.terminal)) {
-    refuse(409,'terminal_pending','terminal already has an open request in this location');
+  if (store.byTerminal(location.id,demand.terminal) || store.trialByTerminal(location.id,demand.terminal)) {
+    refuse(409,'terminal_pending','terminal already has an open request or acceptance trial in this location');
   }
   const id = randomUUID();
   store.openRequest(id,location.id,actor.id,demand,now);
@@ -72,8 +72,14 @@ export function applyAction(ledger,key,registry,location,row,actor,operation,pay
   }
   if (operation==='approve') {
     if (row.state!=='requested') refuse(409,'approval_closed','request cannot be approved in its current state');
+    const requestedPurpose = JSON.parse(row.request).purpose;
+    if (ledger.hasFormalization(location.id) && !ledger.formalization(location.id,requestedPurpose)) {
+      refuse(409,'purpose_not_formalized',
+        'this purpose has not passed the trial acceptance and been opened for formal guest service',
+        { purpose:requestedPurpose });
+    }
     const slot = chooseSlot(ledger,location);
-    const generation = ledger.nextGeneration(location.id,slot);
+    const generation = ledger.nextAllocationGeneration(location.id,slot);
     const verdict = leasePolicy(registry,location,row,slot,generation);
     const expiresAt = now + JSON.parse(row.request).duration;
     ledger.install(row.id,slot,generation,verdict.policy,verdict.fingerprint,now,expiresAt);

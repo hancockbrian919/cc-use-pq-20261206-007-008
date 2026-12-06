@@ -72,4 +72,91 @@ CREATE TABLE audit (
 ) STRICT;
 CREATE INDEX audit_location ON audit(location, serial);
 CREATE INDEX audit_grant ON audit(grant_id, serial);
+
+CREATE TABLE trials (
+  id TEXT PRIMARY KEY,
+  location TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  terminal TEXT NOT NULL,
+  purposes TEXT NOT NULL CHECK(json_valid(purposes)),
+  scope TEXT NOT NULL CHECK(json_valid(scope)),
+  request TEXT NOT NULL CHECK(json_valid(request)),
+  requested_at INTEGER NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('active','closing','closed')),
+  slot INTEGER NOT NULL,
+  generation INTEGER NOT NULL,
+  policy TEXT NOT NULL CHECK(json_valid(policy)),
+  fingerprint TEXT NOT NULL,
+  started_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  retired_at INTEGER,
+  closed_at INTEGER,
+  retirement TEXT,
+  UNIQUE(location, actor, request_id),
+  UNIQUE(location, slot, generation)
+) STRICT;
+CREATE UNIQUE INDEX exclusive_trial_slot ON trials(location, slot) WHERE state IN ('active','closing');
+CREATE INDEX trial_expiry_lookup ON trials(expires_at) WHERE state='active';
+
+CREATE TABLE trial_work (
+  trial_id TEXT NOT NULL REFERENCES trials(id),
+  plane TEXT NOT NULL CHECK(plane IN ('edge','border')),
+  phase TEXT NOT NULL CHECK(phase IN ('accept','remove')),
+  packet TEXT NOT NULL CHECK(json_valid(packet)),
+  PRIMARY KEY(trial_id, plane, phase)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE trial_observations (
+  trial_id TEXT NOT NULL REFERENCES trials(id),
+  plane TEXT NOT NULL CHECK(plane IN ('edge','border')),
+  seq INTEGER NOT NULL,
+  phase TEXT NOT NULL CHECK(phase IN ('accept','remove')),
+  verdict TEXT NOT NULL,
+  cover_from INTEGER NOT NULL,
+  cover_to INTEGER NOT NULL,
+  observed_at INTEGER NOT NULL,
+  received_at INTEGER NOT NULL,
+  digest TEXT NOT NULL,
+  packet TEXT NOT NULL CHECK(json_valid(packet)),
+  PRIMARY KEY(trial_id, plane, seq)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX trial_obs_lookup ON trial_observations(trial_id, plane, seq);
+
+CREATE TABLE trial_actions (
+  trial_id TEXT NOT NULL REFERENCES trials(id),
+  actor TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  operation TEXT NOT NULL,
+  payload TEXT NOT NULL CHECK(json_valid(payload)),
+  result TEXT NOT NULL CHECK(json_valid(result)),
+  PRIMARY KEY(trial_id, actor, request_id)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE trial_formalizations (
+  id TEXT PRIMARY KEY,
+  trial_id TEXT NOT NULL REFERENCES trials(id),
+  location TEXT NOT NULL,
+  purpose TEXT NOT NULL,
+  services TEXT NOT NULL CHECK(json_valid(services)),
+  overlap TEXT NOT NULL CHECK(json_valid(overlap)),
+  evidence TEXT NOT NULL CHECK(json_valid(evidence)),
+  actor TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  UNIQUE(trial_id, purpose)
+) STRICT;
+CREATE INDEX formalization_location ON trial_formalizations(location, purpose);
+
+CREATE TABLE trial_audit (
+  serial INTEGER PRIMARY KEY,
+  location TEXT NOT NULL,
+  trial_id TEXT NOT NULL REFERENCES trials(id),
+  at INTEGER NOT NULL,
+  actor TEXT NOT NULL,
+  event TEXT NOT NULL,
+  detail TEXT NOT NULL CHECK(json_valid(detail))
+) STRICT;
+CREATE INDEX trial_audit_location ON trial_audit(location, serial);
+CREATE INDEX trial_audit_trial ON trial_audit(trial_id, serial);
 `;
